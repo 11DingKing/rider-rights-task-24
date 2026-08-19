@@ -35,6 +35,11 @@ func (s *BatchService) Import(ctx context.Context, req BatchImportRequest) (*dom
 	}
 
 	for i, itemReq := range req.Items {
+		windowID, err := domain.ResolveBatchItemWindow(req.WindowID, itemReq.WindowID)
+		if err != nil {
+			return nil, fmt.Errorf("resolve item %d service station: %w", i, err)
+		}
+		itemReq.WindowID = windowID
 		item, err := s.itemSvc.Register(ctx, itemReq)
 		if err != nil {
 			result.Results = append(result.Results, domain.BatchRowResult{
