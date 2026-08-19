@@ -39,6 +39,9 @@ func (s *BatchService) Import(ctx context.Context, req BatchImportRequest) (*dom
 		if err != nil {
 			return nil, fmt.Errorf("resolve item %d service station: %w", i, err)
 		}
+		if windowID == "" {
+			return nil, fmt.Errorf("resolve item %d service station: empty result", i)
+		}
 		itemReq.WindowID = windowID
 		item, err := s.itemSvc.Register(ctx, itemReq)
 		if err != nil {
