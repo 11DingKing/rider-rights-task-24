@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,15 +30,22 @@ type BatchImportRequest struct {
 
 func (s *BatchService) Import(ctx context.Context, req BatchImportRequest) (*domain.BatchImportResult, error) {
 	now := s.clock.Now()
+	batchWindow := strings.TrimSpace(req.WindowID)
 	result := &domain.BatchImportResult{
 		BatchID:   uuid.NewString(),
 		TotalRows: len(req.Items),
 	}
 
 	for i, itemReq := range req.Items {
-		windowID, err := domain.ResolveBatchItemWindow(req.WindowID, itemReq.WindowID)
+		windowID, err := domain.ResolveBatchItemWindow(batchWindow, itemReq.WindowID)
 		if err != nil {
-			return nil, fmt.Errorf("resolve item %d service station: %w", i, err)
+			result.Results = append(result.Results, domain.BatchRowResult{
+				RowIndex:    i,
+				ExternalRef: itemReq.ExternalRef,
+				Error:       err.Error(),
+			})
+			result.FailureCount++
+			continue
 		}
 		itemReq.WindowID = windowID
 		item, err := s.itemSvc.Register(ctx, itemReq)
@@ -61,7 +69,7 @@ func (s *BatchService) Import(ctx context.Context, req BatchImportRequest) (*dom
 
 	batch := &domain.ImportBatch{
 		ID:           result.BatchID,
-		WindowID:     req.WindowID,
+		WindowID:     batchWindow,
 		BatchDate:    now,
 		TotalRows:    result.TotalRows,
 		SuccessCount: result.SuccessCount,
@@ -74,7 +82,7 @@ func (s *BatchService) Import(ctx context.Context, req BatchImportRequest) (*dom
 		if err := tx.SaveBatch(ctx, batch); err != nil {
 			return fmt.Errorf("save batch: %w", err)
 		}
-		audit := auditlog.NewEntry(batch.ID, "batch", auditlog.ActionBatchImport, req.WindowID, now,
+		audit := auditlog.NewEntry(batch.ID, "batch", auditlog.ActionBatchImport, batchWindow, now,
 			fmt.Sprintf("%d success, %d fail", result.SuccessCount, result.FailureCount))
 		return tx.SaveAudit(ctx, audit)
 	}); err != nil {
